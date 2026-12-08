@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lisa</title>
+<style>
+body{margin:0;background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:20px}
+h2{letter-spacing:6px;color:#fff}
+#core{width:140px;height:140px;border-radius:50%;margin:40px auto;background:radial-gradient(circle at 35% 35%,#fff,#7dd3fc 45%,#0c4a6e);box-shadow:0 0 40px #7dd3fc}
+.pulse{animation:p 1s infinite}
+@keyframes p{50%{transform:scale(1.15);box-shadow:0 0 80px #bae6fd}}
+button{background:#7dd3fc;color:#000;border:0;padding:16px 28px;border-radius:30px;font-size:18px;font-weight:bold}
+input{width:90%;padding:8px;margin:4px;background:#000;color:#fff;border:1px solid #7dd3fc}
+summary{color:#7dd3fc;margin-top:30px}
+#out{margin-top:20px;min-height:60px;color:#fff}
+</style></head><body>
+<h2>LISA</h2>
+<div id="core"></div>
+<button id="talk">🎤 Bolo</button>
+<div id="out"></div>
+<details><summary>Settings</summary>
+<input id="g" placeholder="Gemini key" type="password">
+<input id="e" placeholder="ElevenLabs key" type="password">
+<input id="v" placeholder="Voice ID">
+<button onclick="save()">Save</button></details>
+<script>
+const $=id=>document.getElementById(id);
+["g","e","v"].forEach(k=>$(k).value=localStorage.getItem(k)||"");
+function save(){["g","e","v"].forEach(k=>localStorage.setItem(k,$(k).value));alert("Saved")}
+let hist=[];
+async function ask(q){
+ hist.push({role:"user",parts:[{text:q}]});
+ const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="+localStorage.g,{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({systemInstruction:{parts:[{text:"You are Lisa, a friendly and smart personal AI assistant. Reply in the same language the user speaks (Tamil, Thanglish or English). Keep replies short."}]},contents:hist})});
+ const d=await r.json();
+ const t=d.candidates?.[0]?.content?.parts?.[0]?.text||"Error: "+JSON.stringify(d.error);
+ hist.push({role:"model",parts:[{text:t}]});
+ return t;
+}
+async function speak(t){
+ $("core").classList.add("pulse");
+ try{
+  if(localStorage.e&&localStorage.v){
+   const r=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+localStorage.v,{
+    method:"POST",headers:{"xi-api-key":localStorage.e,"Content-Type":"application/json"},
+    body:JSON.stringify({text:t,model_id:"eleven_multilingual_v2"})});
+   if(!r.ok)throw 0;
+   const a=new Audio(URL.createObjectURL(await r.blob()));
+   a.onended=()=>$("core").classList.remove("pulse");
+   return a.play();
+  }
+ }catch(e){}
+ const u=new SpeechSynthesisUtterance(t);
+ u.onend=()=>$("core").classList.remove("pulse");
+ speechSynthesis.speak(u);
+}
+$("talk").onclick=()=>{
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R)return alert("Browser support illa");
+ const s=new R();s.lang="ta-IN";
+ s.onresult=async e=>{
+  const q=e.results[0][0].transcript;
+  $("out").innerText="You: "+q+"\n\nThinking...";
+  const t=await ask(q);
+  $("out").innerText="You: "+q+"\n\nLisa: "+t;
+  speak(t);
+ };
+ s.start();
+};
+</script></body></html>
