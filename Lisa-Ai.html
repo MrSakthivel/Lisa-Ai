@@ -59,7 +59,7 @@ async function ask(q){
  hist.push({role:"user",parts:[{text:q}]});
  const r=await fetch(URL_G(),{
   method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({systemInstruction:{parts:[{text:"You are Lisa, a friendly and smart personal AI assistant. Reply in the same language the user speaks (Tamil, Thanglish or English). Keep replies short. Known facts about the user: "+(localStorage.mem||"none")}]},contents:hist})});
+  body:JSON.stringify({systemInstruction:{parts:[{text:"You are Lisa, a friendly and smart personal AI assistant. Reply in the same language the user speaks (Tamil, Thanglish or English). Reply in 1 or 2 very short sentences only. Known facts about the user: "+(localStorage.mem||"none")}]},contents:hist})});
  const d=await r.json();
  const t=d.candidates?.[0]?.content?.parts?.[0]?.text||"Error: "+JSON.stringify(d.error);
  hist.push({role:"model",parts:[{text:t}]});
@@ -75,21 +75,38 @@ async function learn(q){
   if(t&&t.length<1000&&t.trim()!="none")localStorage.mem=t.trim();
  }catch(e){}
 }
+let ctx;
+const getCtx=()=>ctx||(ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000}));
+async function gfetch(t){
+ try{
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key="+localStorage.g,{
+   method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({contents:[{parts:[{text:t}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{languageCode:"ta-IN",voiceConfig:{prebuiltVoiceConfig:{voiceName:"Kore"}}}}})});
+  const d=await r.json();
+  const b=d.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if(!b)return null;
+  const bin=atob(b),n=bin.length>>1,f=new Float32Array(n);
+  const dv=new DataView(Uint8Array.from(bin,c=>c.charCodeAt(0)).buffer);
+  for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
+  const buf=getCtx().createBuffer(1,n,24000);
+  buf.copyToChannel(f,0);
+  return buf;
+ }catch(e){return null}
+}
 async function gspeak(t){
- const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key="+localStorage.g,{
-  method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({contents:[{parts:[{text:t}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{languageCode:"ta-IN",voiceConfig:{prebuiltVoiceConfig:{voiceName:"Kore"}}}}})});
- const d=await r.json();
- const b=d.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
- if(!b)throw 0;
- const bin=atob(b),n=bin.length>>1,f=new Float32Array(n);
- const dv=new DataView(Uint8Array.from(bin,c=>c.charCodeAt(0)).buffer);
- for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
- const ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000});
- await ctx.resume();
- const buf=ctx.createBuffer(1,n,24000);buf.copyToChannel(f,0);
- const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);
- s.onended=()=>st();s.start();
+ const c=getCtx();await c.resume();
+ const parts=(t.match(/[^.!?।\n]+[.!?।]*/g)||[t]).map(s=>s.trim()).filter(Boolean);
+ const jobs=parts.map(gfetch);
+ let when=0,played=0;
+ for(let i=0;i<jobs.length;i++){
+  const buf=await jobs[i];
+  if(!buf){if(!played)throw 0;continue}
+  const s=c.createBufferSource();s.buffer=buf;s.connect(c.destination);
+  when=Math.max(when,c.currentTime);
+  s.start(when);when+=buf.duration;played++;
+  if(i==jobs.length-1)s.onended=()=>st();
+ }
+ if(played&&jobs.length&&!ctx)st();
 }
 async function speak(t){
  st("speak");
@@ -112,6 +129,7 @@ async function speak(t){
 }
 async function send(q){
  q=q.trim();if(!q)return;
+ getCtx().resume();
  $("q").value="";add(q,"u");
  const th=add("...","l");
  const t=await ask(q);
