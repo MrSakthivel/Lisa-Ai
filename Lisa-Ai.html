@@ -28,6 +28,7 @@ footer{padding:10px 14px calc(14px + env(safe-area-inset-bottom));display:flex;g
 #set{display:none;position:fixed;inset:auto 0 0 0;background:#0b0f14;border-top:1px solid #7dd3fc;border-radius:24px 24px 0 0;padding:20px;z-index:5}
 #set input{width:100%;margin:6px 0;padding:12px;border-radius:12px;border:1px solid #334;background:#000;color:#fff;font-size:15px}
 #set button{width:100%;margin-top:8px;padding:13px;border:0;border-radius:14px;background:#7dd3fc;font-weight:700;font-size:16px}
+#set button.gr{background:#334;color:#fff}
 </style></head><body>
 <div class="bg"></div>
 <header><span style="width:42px"></span><b>LISA</b><button class="ic" onclick="tg()">⚙️</button></header>
@@ -42,6 +43,7 @@ footer{padding:10px 14px calc(14px + env(safe-area-inset-bottom));display:flex;g
 <input id="e" type="password" placeholder="ElevenLabs key (optional)">
 <input id="v" placeholder="Voice ID (optional)">
 <button onclick="save()">Save</button>
+<button class="gr" onclick="localStorage.removeItem('mem');tg()">Memory clear</button>
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -49,18 +51,29 @@ const $=id=>document.getElementById(id);
 const tg=()=>{const s=$("set");s.style.display=s.style.display=="block"?"none":"block"};
 function save(){["g","e","v"].forEach(k=>localStorage.setItem(k,$(k).value));tg()}
 const st=s=>$("orb").className=s||"";
+const URL_G=()=>"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key="+localStorage.g;
 let hist=[];
 function add(t,c){const d=document.createElement("div");d.className="m "+c;d.textContent=t;$("chat").append(d);$("chat").scrollTop=1e9;return d}
 add("வணக்கம்! நான் Lisa. உங்களுக்கு எப்படி உதவட்டும்?","l");
 async function ask(q){
  hist.push({role:"user",parts:[{text:q}]});
- const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key="+localStorage.g,{
+ const r=await fetch(URL_G(),{
   method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({systemInstruction:{parts:[{text:"You are Lisa, a friendly and smart personal AI assistant. Reply in the same language the user speaks (Tamil, Thanglish or English). Keep replies short."}]},contents:hist})});
+  body:JSON.stringify({systemInstruction:{parts:[{text:"You are Lisa, a friendly and smart personal AI assistant. Reply in the same language the user speaks (Tamil, Thanglish or English). Keep replies short. Known facts about the user: "+(localStorage.mem||"none")}]},contents:hist})});
  const d=await r.json();
  const t=d.candidates?.[0]?.content?.parts?.[0]?.text||"Error: "+JSON.stringify(d.error);
  hist.push({role:"model",parts:[{text:t}]});
  return t;
+}
+async function learn(q){
+ try{
+  const r=await fetch(URL_G(),{
+   method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({contents:[{role:"user",parts:[{text:"Known facts: "+(localStorage.mem||"none")+"\nUser said: "+q+"\nIf the user shared a lasting personal fact (name, likes, family, work), return the updated facts as short comma-separated text. Otherwise return the known facts unchanged. Output only the text."}]}]})});
+  const d=await r.json();
+  const t=d.candidates?.[0]?.content?.parts?.[0]?.text;
+  if(t&&t.length<1000&&t.trim()!="none")localStorage.mem=t.trim();
+ }catch(e){}
 }
 async function speak(t){
  st("speak");
@@ -85,6 +98,7 @@ async function send(q){
  const th=add("...","l");
  const t=await ask(q);
  th.textContent=t;speak(t);
+ learn(q);
 }
 $("send").onclick=()=>send($("q").value);
 $("q").onkeydown=e=>{if(e.key=="Enter")send($("q").value)};
