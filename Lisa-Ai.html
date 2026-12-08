@@ -75,6 +75,22 @@ async function learn(q){
   if(t&&t.length<1000&&t.trim()!="none")localStorage.mem=t.trim();
  }catch(e){}
 }
+async function gspeak(t){
+ const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key="+localStorage.g,{
+  method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({contents:[{parts:[{text:t}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{languageCode:"ta-IN",voiceConfig:{prebuiltVoiceConfig:{voiceName:"Kore"}}}}})});
+ const d=await r.json();
+ const b=d.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+ if(!b)throw 0;
+ const bin=atob(b),n=bin.length>>1,f=new Float32Array(n);
+ const dv=new DataView(Uint8Array.from(bin,c=>c.charCodeAt(0)).buffer);
+ for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
+ const ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000});
+ await ctx.resume();
+ const buf=ctx.createBuffer(1,n,24000);buf.copyToChannel(f,0);
+ const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);
+ s.onended=()=>st();s.start();
+}
 async function speak(t){
  st("speak");
  try{
@@ -88,7 +104,9 @@ async function speak(t){
    return a.play();
   }
  }catch(e){}
+ try{return await gspeak(t)}catch(e){}
  const u=new SpeechSynthesisUtterance(t);
+ u.lang="ta-IN";
  u.onend=()=>st();
  speechSynthesis.speak(u);
 }
