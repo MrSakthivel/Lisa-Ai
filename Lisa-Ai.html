@@ -143,6 +143,8 @@ async function speak(t){
  try{return await gspeak(t)}catch(e){add("Voice error: "+(e.message||e),"l")}
  const u=new SpeechSynthesisUtterance(t);
  u.lang="ta-IN";
+ const vs=speechSynthesis.getVoices().filter(x=>x.lang.replace("_","-").startsWith("ta"));
+ u.voice=vs.find(x=>/female|pallavi|heera|google/i.test(x.name))||vs[0]||null;
  u.onend=()=>st();
  speechSynthesis.speak(u);
 }
