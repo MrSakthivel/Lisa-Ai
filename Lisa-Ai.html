@@ -77,36 +77,55 @@ async function learn(q){
 }
 let ctx;
 const getCtx=()=>ctx||(ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000}));
-async function gfetch(t){
- try{
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent?key="+localStorage.g,{
-   method:"POST",headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({contents:[{parts:[{text:t}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{languageCode:"ta-IN",voiceConfig:{prebuiltVoiceConfig:{voiceName:"Kore"}}}}})});
-  const d=await r.json();
-  const b=d.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if(!b)return null;
-  const bin=atob(b),n=bin.length>>1,f=new Float32Array(n);
-  const dv=new DataView(Uint8Array.from(bin,c=>c.charCodeAt(0)).buffer);
-  for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
-  const buf=getCtx().createBuffer(1,n,24000);
-  buf.copyToChannel(f,0);
-  return buf;
- }catch(e){return null}
+function pcm(b64){
+ const bin=atob(b64),n=bin.length>>1,f=new Float32Array(n);
+ const dv=new DataView(Uint8Array.from(bin,c=>c.charCodeAt(0)).buffer);
+ for(let i=0;i<n;i++)f[i]=dv.getInt16(i*2,true)/32768;
+ const b=getCtx().createBuffer(1,n,24000);b.copyToChannel(f,0);return b;
 }
 async function gspeak(t){
  const c=getCtx();await c.resume();
- const parts=(t.match(/[^.!?।\n]+[.!?।]*/g)||[t]).map(s=>s.trim()).filter(Boolean);
- const jobs=parts.map(gfetch);
- let when=0,played=0;
- for(let i=0;i<jobs.length;i++){
-  const buf=await jobs[i];
-  if(!buf){if(!played)throw 0;continue}
+ const base="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:";
+ const key="key="+localStorage.g;
+ const body=JSON.stringify({contents:[{parts:[{text:t}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{languageCode:"ta-IN",voiceConfig:{prebuiltVoiceConfig:{voiceName:"Kore"}}}}});
+ const H={"Content-Type":"application/json"};
+ let when=0,last=null,got=false;
+ const play=b64=>{
+  const buf=pcm(b64);
   const s=c.createBufferSource();s.buffer=buf;s.connect(c.destination);
-  when=Math.max(when,c.currentTime);
-  s.start(when);when+=buf.duration;played++;
-  if(i==jobs.length-1)s.onended=()=>st();
+  when=Math.max(when,c.currentTime+0.05);
+  s.start(when);when+=buf.duration;last=s;got=true;
+ };
+ let err="";
+ try{
+  const r=await fetch(base+"streamGenerateContent?alt=sse&"+key,{method:"POST",headers:H,body});
+  if(!r.ok)throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,150));
+  const rd=r.body.getReader(),dec=new TextDecoder();
+  let buf="";
+  while(true){
+   const {done,value}=await rd.read();
+   if(done)break;
+   buf+=dec.decode(value,{stream:true});
+   let i;
+   while((i=buf.indexOf("\n"))>=0){
+    const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+    if(line.startsWith("data:")){
+     try{
+      const d=JSON.parse(line.slice(5));
+      for(const p of d.candidates?.[0]?.content?.parts||[])if(p.inlineData?.data)play(p.inlineData.data);
+     }catch(e){}
+    }
+   }
+  }
+ }catch(e){err=e.message||String(e)}
+ if(!got){
+  const r=await fetch(base+"generateContent?"+key,{method:"POST",headers:H,body});
+  const d=await r.json();
+  const b=d.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if(!b)throw new Error(err||JSON.stringify(d.error||d).slice(0,150));
+  play(b);
  }
- if(played&&jobs.length&&!ctx)st();
+ last.onended=()=>st();
 }
 async function speak(t){
  st("speak");
@@ -121,7 +140,7 @@ async function speak(t){
    return a.play();
   }
  }catch(e){}
- try{return await gspeak(t)}catch(e){}
+ try{return await gspeak(t)}catch(e){add("Voice error: "+(e.message||e),"l")}
  const u=new SpeechSynthesisUtterance(t);
  u.lang="ta-IN";
  u.onend=()=>st();
@@ -134,7 +153,7 @@ async function send(q){
  const th=add("...","l");
  const t=await ask(q);
  th.textContent=t;speak(t);
- learn(q);
+ setTimeout(()=>learn(q),5000);
 }
 $("send").onclick=()=>send($("q").value);
 $("q").onkeydown=e=>{if(e.key=="Enter")send($("q").value)};
